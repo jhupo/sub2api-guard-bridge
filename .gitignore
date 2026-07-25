@@ -1,0 +1,30 @@
+﻿# binaries
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# runtime data
+data/
+*.jsonl
+*.db
+*.sqlite
+
+# env / secrets
+.env
+deploy/.env
+*.pem
+*.key
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Go
+vendor/
+coverage.out
+*.test
