@@ -1,0 +1,35 @@
+services:
+  guard-bridge:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: sub2api-guard-bridge:latest
+    container_name: sub2api-guard-bridge
+    ports:
+      - "8000:8000"
+    environment:
+      LISTEN_ADDR: ":8000"
+      UPSTREAM_BASE_URL: "${UPSTREAM_BASE_URL:-https://integrate.api.nvidia.com/v1}"
+      UPSTREAM_TIMEOUT_MS: "${UPSTREAM_TIMEOUT_MS:-2500}"
+      MAX_INFLIGHT: "${MAX_INFLIGHT:-512}"
+      QUEUE_WAIT_MS: "${QUEUE_WAIT_MS:-0}"
+      PROMPT_PROFILE: "${PROMPT_PROFILE:-safety_guard_v3}"
+      MODERATION_PROFILE: "${MODERATION_PROFILE:-content_safety_35}"
+      FAIL_MODE: "${FAIL_MODE:-reject}"
+      RECORD_MODE: "${RECORD_MODE:-all}"
+      RECORD_PREVIEW_RUNES: "${RECORD_PREVIEW_RUNES:-120}"
+      EVENT_STORE_PATH: "/data/events.jsonl"
+      EVENT_RING_SIZE: "${EVENT_RING_SIZE:-5000}"
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-admin-change-me}"
+      LOG_PROMPT: "${LOG_PROMPT:-false}"
+    volumes:
+      - bridge-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/healthz"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+
+volumes:
+  bridge-data:
