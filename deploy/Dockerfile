@@ -1,11 +1,15 @@
 # syntax=docker/dockerfile:1
 
 # --- Stage 1: build the admin SPA -------------------------------------------
-FROM node:22-alpine AS web
+# node:24 ships npm 11 (matching the committed package-lock.json) and glibc,
+# which avoids both the npm-version lockfile mismatch and alpine/musl native
+# binary edge cases (rolldown / lightningcss / tailwind-oxide). This is a build
+# stage only — it is discarded in the final image.
+FROM node:24-slim AS web
 WORKDIR /src/web
 # install deps first for layer caching
 COPY web/package.json web/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
 # vite outDir is ../internal/web/dist (see web/vite.config.ts)
 RUN npm run build
