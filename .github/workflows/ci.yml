@@ -38,7 +38,9 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      # npm install (not ci): the lockfile omits Linux-only optional deps of the
+      # wasm fallback binaries, which makes strict `npm ci` fail cross-platform.
+      - run: npm install --no-audit --no-fund
       - run: npm audit --audit-level=high
       - run: npm run build
 

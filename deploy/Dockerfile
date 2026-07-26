@@ -2,14 +2,17 @@
 
 # --- Stage 1: build the admin SPA -------------------------------------------
 # node:24 ships npm 11 (matching the committed package-lock.json) and glibc,
-# which avoids both the npm-version lockfile mismatch and alpine/musl native
-# binary edge cases (rolldown / lightningcss / tailwind-oxide). This is a build
-# stage only — it is discarded in the final image.
+# which avoids alpine/musl native-binary edge cases (rolldown / lightningcss /
+# tailwind-oxide). Build stage only — discarded in the final image.
 FROM node:24-slim AS web
 WORKDIR /src/web
-# install deps first for layer caching
+# install deps first for layer caching. Use `npm install`, not `npm ci`: the
+# lockfile is generated on the maintainer's machine and npm cannot record the
+# Linux-only optional deps of the wasm fallback binaries (@emnapi/*), so a
+# strict `npm ci` fails cross-platform. `npm install` re-resolves for this
+# platform and honors the pinned versions it can satisfy.
 COPY web/package.json web/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm install --no-audit --no-fund
 COPY web/ ./
 # vite outDir is ../internal/web/dist (see web/vite.config.ts)
 RUN npm run build
