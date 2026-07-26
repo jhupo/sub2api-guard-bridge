@@ -10,6 +10,8 @@ import (
 	"sub2api-guard-bridge/internal/concurrency"
 	"sub2api-guard-bridge/internal/config"
 	"sub2api-guard-bridge/internal/metrics"
+	"sub2api-guard-bridge/internal/render"
+	"sub2api-guard-bridge/internal/stats"
 	"sub2api-guard-bridge/internal/store"
 )
 
@@ -23,6 +25,11 @@ type ConfigView struct {
 	FailMode                 string `json:"fail_mode"`
 	RecordMode               string `json:"record_mode"`
 	RecordPreviewRunes       int    `json:"record_preview_runes"`
+
+	// Moderation score bands (see render.ScoreBands); hot-reloadable.
+	ModerationScoreUnsafe        float64 `json:"moderation_score_unsafe"`
+	ModerationScoreControversial float64 `json:"moderation_score_controversial"`
+	ModerationScoreSafe          float64 `json:"moderation_score_safe"`
 }
 
 type App struct {
@@ -31,8 +38,12 @@ type App struct {
 
 	Limiter    *concurrency.Limiter
 	Metrics    *metrics.Metrics
+	Stats      *stats.Collector
+	Sessions   *Sessions
 	Events     *store.Store
 	AdminToken string
+	Version    string
+	StartedAt  time.Time
 }
 
 func NewApp(c config.Config, events *store.Store, adminToken string) *App {
@@ -46,13 +57,20 @@ func NewApp(c config.Config, events *store.Store, adminToken string) *App {
 		FailMode:                 c.FailMode,
 		RecordMode:               c.RecordMode,
 		RecordPreviewRunes:       c.RecordPreviewRunes,
+
+		ModerationScoreUnsafe:        c.ModerationScoreUnsafe,
+		ModerationScoreControversial: c.ModerationScoreControversial,
+		ModerationScoreSafe:          c.ModerationScoreSafe,
 	}
 	return &App{
 		cfg:        view,
 		Limiter:    concurrency.NewLimiter(c.MaxInflight),
 		Metrics:    metrics.New(),
+		Stats:      stats.New(),
+		Sessions:   NewSessions(adminSessionTTL),
 		Events:     events,
 		AdminToken: adminToken,
+		StartedAt:  time.Now(),
 	}
 }
 
@@ -109,7 +127,21 @@ func (v ConfigView) Validate() error {
 	if v.RecordPreviewRunes < 0 || v.RecordPreviewRunes > 2000 {
 		return fmt.Errorf("record_preview_runes must be between 0 and 2000")
 	}
+	if err := config.ValidateScoreBands(v.ModerationScoreSafe, v.ModerationScoreControversial, v.ModerationScoreUnsafe); err != nil {
+		return err
+	}
 	return nil
+}
+
+// ScoreBands returns the configured moderation score bands.
+func (a *App) ScoreBands() render.ScoreBands {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return render.ScoreBands{
+		Unsafe:        a.cfg.ModerationScoreUnsafe,
+		Controversial: a.cfg.ModerationScoreControversial,
+		Safe:          a.cfg.ModerationScoreSafe,
+	}
 }
 
 func (a *App) Timeout() time.Duration {

@@ -271,11 +271,12 @@ func (s *Store) logError(action string, err error) {
 }
 
 type Query struct {
-	Path   string
-	Model  string
-	Safety string
-	OK     *bool
-	Limit  int
+	Path    string
+	Model   string
+	Safety  string
+	OK      *bool
+	Flagged *bool
+	Limit   int
 }
 
 func (s *Store) List(q Query) []Event {
@@ -312,6 +313,9 @@ func (s *Store) List(q Query) []Event {
 			continue
 		}
 		if q.OK != nil && ev.OK != *q.OK {
+			continue
+		}
+		if q.Flagged != nil && ev.Flagged != *q.Flagged {
 			continue
 		}
 		out = append(out, ev)

@@ -6,7 +6,8 @@
 2. **内容审核上游形态**：Nemotron 3.5 Content Safety（行文本/JSON）
 3. **模型名不写死**：只写死 Profile 解析器
 4. **语言**：Go + Docker
-5. **失败默认**：reject
+5. **失败默认**：`safe`（上游/英伟达返回错误时默认放行，并标记为 `fail_open`；需拒绝改 `FAIL_MODE=reject`）
+6. **默认端口**：`:18000`（仅绑回环）
 
 ## 映射
 

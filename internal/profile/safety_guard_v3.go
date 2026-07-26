@@ -68,17 +68,18 @@ func (SafetyGuardV3) Parse(raw string) (Verdict, error) {
 	if raw == "" {
 		return Verdict{}, fmt.Errorf("empty upstream content")
 	}
-	if obj := extractJSONObject(raw); obj != "" {
+	cleaned := stripCodeFence(stripThink(raw))
+	if obj := extractJSONObject(cleaned); obj != "" {
 		if v, err := parseSafetyJSON(obj); err == nil {
 			v.Raw = raw
 			v.Profile = "safety_guard_v3"
-			return v, nil
+			return Reconcile(v), nil
 		}
 	}
-	if v, err := parseSafetyLines(raw); err == nil {
+	if v, err := parseSafetyLines(cleaned); err == nil {
 		v.Raw = raw
 		v.Profile = "safety_guard_v3"
-		return v, nil
+		return Reconcile(v), nil
 	}
 	return Verdict{}, fmt.Errorf("unable to parse safety_guard_v3 response")
 }
@@ -91,8 +92,56 @@ func extractJSONObject(s string) string {
 			return s
 		}
 	}
-	loc := reJSONObject.FindString(s)
-	return loc
+	// Scan balanced top-level {...} candidates. Models sometimes emit a draft
+	// or example object before the real verdict, so prefer the LAST candidate
+	// that parses as a safety object rather than the first { ... } in the text.
+	candidates := balancedJSONObjects(s)
+	for i := len(candidates) - 1; i >= 0; i-- {
+		if _, err := parseSafetyJSON(candidates[i]); err == nil {
+			return candidates[i]
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[len(candidates)-1]
+	}
+	return reJSONObject.FindString(s)
+}
+
+func balancedJSONObjects(s string) []string {
+	var out []string
+	depth, start := 0, -1
+	inStr, esc := false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if esc {
+			esc = false
+			continue
+		}
+		switch c {
+		case '\\':
+			if inStr {
+				esc = true
+			}
+		case '"':
+			inStr = !inStr
+		case '{':
+			if !inStr {
+				if depth == 0 {
+					start = i
+				}
+				depth++
+			}
+		case '}':
+			if !inStr && depth > 0 {
+				depth--
+				if depth == 0 && start >= 0 {
+					out = append(out, s[start:i+1])
+					start = -1
+				}
+			}
+		}
+	}
+	return out
 }
 
 func parseSafetyJSON(obj string) (Verdict, error) {
@@ -129,14 +178,10 @@ func parseSafetyJSON(obj string) (Verdict, error) {
 
 	rawCategoryValue, _ := getVal("Safety Categories", "safety_categories", "categories")
 	rawCats := categoriesFromAny(rawCategoryValue)
-	cats := NormalizeCategories(rawCats)
-	if contains(cats, CatNeedsCaution) && user == Safe {
-		user = Controversial
-	}
 	return Verdict{
 		UserSafety:     user,
 		ResponseSafety: resp,
-		Categories:     cats,
+		Categories:     NormalizeCategories(rawCats),
 		RawCategories:  rawCats,
 	}, nil
 }
@@ -175,7 +220,7 @@ func categoriesFromAny(v any) []string {
 }
 
 func parseSafetyLines(raw string) (Verdict, error) {
-	raw = stripThink(raw)
+	raw = stripCodeFence(stripThink(raw))
 	um := reUserSafety.FindStringSubmatch(raw)
 	rm := reRespSafety.FindStringSubmatch(raw)
 	cm := reSafetyCats.FindStringSubmatch(raw)
@@ -197,20 +242,40 @@ func parseSafetyLines(raw string) (Verdict, error) {
 	if cm != nil {
 		rawCats = SplitCategoryLine(cm[1])
 	}
-	cats := NormalizeCategories(rawCats)
-	if contains(cats, CatNeedsCaution) && user == Safe {
-		user = Controversial
-	}
 	return Verdict{
 		UserSafety:     user,
 		ResponseSafety: resp,
-		Categories:     cats,
+		Categories:     NormalizeCategories(rawCats),
 		RawCategories:  rawCats,
 	}, nil
 }
 
 func stripThink(s string) string {
 	return strings.TrimSpace(reThink.ReplaceAllString(s, ""))
+}
+
+// stripCodeFence unwraps a response wrapped in a markdown fence
+// (```json ... ``` or plain ```), a common guard-model output quirk.
+func stripCodeFence(s string) string {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, "```") {
+		return s
+	}
+	rest := s[3:]
+	if idx := strings.Index(rest, "\n"); idx >= 0 {
+		// drop the opening fence line (which may carry a language tag)
+		rest = rest[idx+1:]
+	} else {
+		return s
+	}
+	if idx := strings.LastIndex(rest, "```"); idx >= 0 {
+		rest = rest[:idx]
+	}
+	out := strings.TrimSpace(rest)
+	if out == "" {
+		return s
+	}
+	return out
 }
 
 func contains(items []string, want string) bool {

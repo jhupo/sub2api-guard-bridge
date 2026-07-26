@@ -51,5 +51,9 @@ func validConfigView() ConfigView {
 		FailMode:                 "reject",
 		RecordMode:               "all",
 		RecordPreviewRunes:       120,
+
+		ModerationScoreUnsafe:        1.0,
+		ModerationScoreControversial: 0.5,
+		ModerationScoreSafe:          0.0,
 	}
 }

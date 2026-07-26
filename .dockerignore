@@ -1,0 +1,21 @@
+# build artifacts and deps are produced inside the image
+web/node_modules
+web/dist
+internal/web/dist
+bin/
+*.exe
+
+# runtime data & secrets must never enter the image
+data/
+*.jsonl
+.env
+deploy/.env
+*.pem
+*.key
+
+# vcs / editor noise
+.git
+.github
+.idea
+.vscode
+.DS_Store

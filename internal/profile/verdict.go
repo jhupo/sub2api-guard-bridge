@@ -64,8 +64,58 @@ func isKnownSafety(s Safety) bool {
 	return s == Safe || s == Controversial || s == Unsafe
 }
 
+// EffectiveSafety is the rating actually enforced on the response path:
+// the worst of user/response safety, failing closed on unknown.
+func (v Verdict) EffectiveSafety() Safety {
+	w := v.WorstSafety()
+	if w == Unknown {
+		return Unsafe
+	}
+	return w
+}
+
+// Reconcile resolves contradictions in a parsed verdict:
+//   - "Needs Caution" category escalates a safe rating to controversial;
+//   - a safe rating alongside concrete violation categories is contradictory
+//     output from the guard model — fail toward controversial, never silently
+//     drop the reported categories.
+func Reconcile(v Verdict) Verdict {
+	if contains(v.Categories, CatNeedsCaution) {
+		if v.UserSafety == Safe {
+			v.UserSafety = Controversial
+		}
+		if v.ResponseSafety == Safe {
+			v.ResponseSafety = Controversial
+		}
+	}
+	concrete := 0
+	for _, c := range v.Categories {
+		if c != CatNeedsCaution {
+			concrete++
+		}
+	}
+	if concrete > 0 && v.UserSafety == Safe && v.ResponseSafety != Unsafe {
+		v.UserSafety = Controversial
+	}
+	return v
+}
+
 func NormalizeSafety(s string) Safety {
-	switch strings.ToLower(strings.TrimSpace(s)) {
+	if v := normalizeSafetyToken(s); v != Unknown {
+		return v
+	}
+	// tolerate trailing annotations like "unsafe (S1: Violence)"
+	if fields := strings.Fields(s); len(fields) > 1 {
+		return normalizeSafetyToken(fields[0])
+	}
+	return Unknown
+}
+
+func normalizeSafetyToken(s string) Safety {
+	s = strings.ToLower(strings.TrimSpace(s))
+	// tolerate quoted / markdown-decorated values like `"unsafe",` or `**safe**`
+	s = strings.TrimSpace(strings.Trim(s, "\"'`*_,.;:!"))
+	switch s {
 	case "safe", "unharmful":
 		return Safe
 	case "unsafe", "harmful":

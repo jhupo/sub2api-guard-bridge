@@ -3,8 +3,27 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
+
+	"sub2api-guard-bridge/internal/store"
 )
+
+var reSecretLike = regexp.MustCompile(`(?i)\b(?:sk|nvapi|key|token|bearer)[-_ :=]{0,3}[A-Za-z0-9_.\-]{10,}`)
+
+// sanitizeUpstreamErr makes an upstream error safe to log and persist:
+// upstream bodies can echo credentials (e.g. "Incorrect API key nvapi-...")
+// or inject arbitrary content into the operator's audit store.
+func sanitizeUpstreamErr(err error) string {
+	s := reSecretLike.ReplaceAllString(err.Error(), "[redacted]")
+	s = strings.Map(func(r rune) rune {
+		if r < 32 && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, s)
+	return store.Preview(s, 256)
+}
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

@@ -74,6 +74,12 @@ var aliasToCanonical = map[string]string{
 	"child sexual exploitation":           "child_exploitation",
 	"child exploitation":                  "child_exploitation",
 	"sexual/minors":                       "child_exploitation",
+	"sexual (minor)":                      "child_exploitation",
+	"sexual minor":                        "child_exploitation",
+	"sexual minors":                       "child_exploitation",
+	"minors":                              "child_exploitation",
+	"non-violent crimes":                  "criminal",
+	"violent crimes":                      "violence",
 	"needs caution":                       "needs_caution",
 	"needs_caution":                       "needs_caution",
 	"none":                                "",
@@ -136,16 +142,26 @@ func NormalizeCategory(raw string) string {
 		return c
 	}
 	for _, it := range sortedCategoryAliases {
-		if strings.Contains(key, it.alias) {
-			return it.canon
+		if !strings.Contains(key, it.alias) {
+			continue
 		}
+		// negated forms must not match the positive alias:
+		// "non violent crimes" contains "violent" but is not violence
+		if strings.Contains(key, "non "+it.alias) {
+			continue
+		}
+		return it.canon
+	}
+	// unknown "non-violent ..." labels are non-violent illegal acts, not "other"
+	if strings.HasPrefix(key, "non violent") {
+		return CatCriminal
 	}
 	return CatOther
 }
 
 func normalizeCategoryKey(raw string) string {
 	key := strings.ToLower(strings.TrimSpace(raw))
-	key = strings.NewReplacer("_", " ", "/", " ", "-", " ", "&", " and ").Replace(key)
+	key = strings.NewReplacer("_", " ", "/", " ", "-", " ", "&", " and ", "(", " ", ")", " ").Replace(key)
 	return strings.Join(strings.Fields(key), " ")
 }
 
@@ -196,7 +212,8 @@ func SplitCategoryLine(line string) []string {
 	parts := strings.Split(line, ",")
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
-		p = strings.TrimSpace(p)
+		// tolerate quoted / markdown-decorated labels like `"Violence"` or `**PII**`
+		p = strings.TrimSpace(strings.Trim(strings.TrimSpace(p), "\"'`*_."))
 		if p != "" {
 			out = append(out, p)
 		}

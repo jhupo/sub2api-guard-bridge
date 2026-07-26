@@ -1,9 +1,31 @@
-FROM golang:1.22-alpine AS build
+# syntax=docker/dockerfile:1
+
+# --- Stage 1: build the admin SPA -------------------------------------------
+FROM node:22-alpine AS web
+WORKDIR /src/web
+# install deps first for layer caching
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY web/ ./
+# vite outDir is ../internal/web/dist (see web/vite.config.ts)
+RUN npm run build
+
+# --- Stage 2: build the Go binary -------------------------------------------
+FROM --platform=$BUILDPLATFORM golang:1.22-alpine AS build
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
 WORKDIR /src
 COPY go.mod ./
+RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o /out/guard-bridge ./cmd/server
+# overwrite the placeholder dist with the freshly built SPA before go:embed runs
+COPY --from=web /src/internal/web/dist ./internal/web/dist
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
+    -o /out/guard-bridge ./cmd/server
 
+# --- Stage 3: minimal runtime -----------------------------------------------
 FROM alpine:3.20
 RUN adduser -D -H -u 10001 bridge \
  && apk add --no-cache ca-certificates tzdata wget \
@@ -13,19 +35,24 @@ RUN adduser -D -H -u 10001 bridge \
 WORKDIR /app
 COPY --from=build /out/guard-bridge /app/guard-bridge
 USER bridge
-EXPOSE 8000
-ENV LISTEN_ADDR=:8000 \
+EXPOSE 18000
+ENV LISTEN_ADDR=:18000 \
     UPSTREAM_BASE_URL=https://integrate.api.nvidia.com/v1 \
     UPSTREAM_TIMEOUT_MS=2500 \
     MAX_INFLIGHT=512 \
     QUEUE_WAIT_MS=0 \
     PROMPT_PROFILE=safety_guard_v3 \
     MODERATION_PROFILE=content_safety_35 \
-    FAIL_MODE=reject \
+    FAIL_MODE=safe \
     RECORD_MODE=all \
     RECORD_PREVIEW_RUNES=120 \
+    MODERATION_SCORE_UNSAFE=1.0 \
+    MODERATION_SCORE_CONTROVERSIAL=0.5 \
+    MODERATION_SCORE_SAFE=0.0 \
     EVENT_STORE_PATH=/data/events.jsonl \
     EVENT_STORE_MAX_BYTES=104857600 \
     EVENT_STORE_MAX_FILES=5 \
     EVENT_RING_SIZE=5000
+HEALTHCHECK --interval=10s --timeout=2s --retries=6 \
+    CMD wget -qO- http://127.0.0.1:18000/healthz || exit 1
 ENTRYPOINT ["/app/guard-bridge"]

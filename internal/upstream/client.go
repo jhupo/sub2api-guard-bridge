@@ -46,6 +46,17 @@ type Request struct {
 	Text    string
 }
 
+// StatusError reports a non-2xx upstream response so handlers can map
+// upstream auth/rate-limit failures to distinct client-facing statuses.
+type StatusError struct {
+	Code int
+	Body string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("upstream status %d: %s", e.Code, truncate(e.Body, 512))
+}
+
 type chatRequest struct {
 	Model       string              `json:"model"`
 	Messages    []map[string]string `json:"messages"`
@@ -120,7 +131,7 @@ func (c *Client) Moderate(ctx context.Context, in Request) (profile.Verdict, str
 		return profile.Verdict{}, "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return profile.Verdict{}, string(body), fmt.Errorf("upstream status %d: %s", resp.StatusCode, truncate(string(body), 512))
+		return profile.Verdict{}, string(body), &StatusError{Code: resp.StatusCode, Body: string(body)}
 	}
 	content, err := extractChatContent(body)
 	if err != nil {

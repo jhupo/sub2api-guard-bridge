@@ -34,3 +34,11 @@ profile.cov
 *.test
 go.work
 go.work.sum
+
+# Web
+web/node_modules/
+web/dist/
+# built SPA is embedded at build time; keep only the placeholder in VCS
+internal/web/dist/*
+!internal/web/dist/.gitkeep
+.claude/launch.json

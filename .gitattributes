@@ -1,0 +1,24 @@
+# Normalize line endings to LF in the repository so gofmt/prettier stay
+# consistent regardless of the contributor's OS.
+* text=auto eol=lf
+
+# Explicitly LF for source and config
+*.go    text eol=lf
+*.ts    text eol=lf
+*.tsx   text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.mjs   text eol=lf
+*.mod   text eol=lf
+*.sum   text eol=lf
+Dockerfile text eol=lf
+
+# Lockfiles are generated; treat as text but avoid diffs in review
+package-lock.json linguist-generated=true
+
+# Vendored/embedded build output should not skew language stats
+internal/web/dist/** linguist-generated=true

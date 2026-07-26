@@ -6,19 +6,23 @@ services:
     image: sub2api-guard-bridge:latest
     container_name: sub2api-guard-bridge
     ports:
-      - "8000:8000"
+      # loopback-only: the bridge is meant to sit behind sub2api on the same host
+      - "127.0.0.1:18000:18000"
+    # shutdown budget (10s) + audit-log drain need to finish before SIGKILL
+    stop_grace_period: 15s
     environment:
-      LISTEN_ADDR: ":8000"
+      # keep the port in sync with the ports/healthcheck entries below
+      LISTEN_ADDR: "${LISTEN_ADDR:-:18000}"
       UPSTREAM_BASE_URL: "${UPSTREAM_BASE_URL:-https://integrate.api.nvidia.com/v1}"
       UPSTREAM_TIMEOUT_MS: "${UPSTREAM_TIMEOUT_MS:-2500}"
       MAX_INFLIGHT: "${MAX_INFLIGHT:-512}"
       QUEUE_WAIT_MS: "${QUEUE_WAIT_MS:-0}"
       PROMPT_PROFILE: "${PROMPT_PROFILE:-safety_guard_v3}"
       MODERATION_PROFILE: "${MODERATION_PROFILE:-content_safety_35}"
-      FAIL_MODE: "${FAIL_MODE:-reject}"
+      FAIL_MODE: "${FAIL_MODE:-safe}"
       RECORD_MODE: "${RECORD_MODE:-all}"
       RECORD_PREVIEW_RUNES: "${RECORD_PREVIEW_RUNES:-120}"
-      EVENT_STORE_PATH: "/data/events.jsonl"
+      EVENT_STORE_PATH: "${EVENT_STORE_PATH:-/data/events.jsonl}"
       EVENT_STORE_MAX_BYTES: "${EVENT_STORE_MAX_BYTES:-104857600}"
       EVENT_STORE_MAX_FILES: "${EVENT_STORE_MAX_FILES:-5}"
       EVENT_RING_SIZE: "${EVENT_RING_SIZE:-5000}"
@@ -32,7 +36,7 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/healthz"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:18000/healthz"]
       interval: 10s
       timeout: 2s
       retries: 6
