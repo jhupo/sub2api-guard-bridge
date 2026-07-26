@@ -45,7 +45,7 @@ type Config struct {
 func Load() (Config, error) {
 	var envErrs []error
 	cfg := Config{
-		ListenAddr:      env("LISTEN_ADDR", ":18000"),
+		ListenAddr:      env("LISTEN_ADDR", ":8000"),
 		UpstreamBaseURL: env("UPSTREAM_BASE_URL", "https://integrate.api.nvidia.com/v1"),
 		// sub2api prompt-audit default timeout is 3000ms; leave headroom for network/serialize.
 		UpstreamTimeout:          envDurationMS("UPSTREAM_TIMEOUT_MS", 2500, &envErrs),

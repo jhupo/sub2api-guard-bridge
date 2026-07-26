@@ -6,13 +6,16 @@ services:
     image: sub2api-guard-bridge:latest
     container_name: sub2api-guard-bridge
     ports:
-      # loopback-only: the bridge is meant to sit behind sub2api on the same host
-      - "127.0.0.1:18000:18000"
+      # host 18000 -> container 8000. Published so the sub2api container can
+      # reach it via the docker host gateway. For tighter isolation on a public
+      # host, put sub2api and the bridge on a shared docker network and drop this
+      # published port (sub2api then calls http://sub2api-guard-bridge:8000).
+      - "18000:8000"
     # shutdown budget (10s) + audit-log drain need to finish before SIGKILL
     stop_grace_period: 15s
     environment:
-      # keep the port in sync with the ports/healthcheck entries below
-      LISTEN_ADDR: "${LISTEN_ADDR:-:18000}"
+      # container listens on 8000; the host publishes it as 18000 (ports above)
+      LISTEN_ADDR: "${LISTEN_ADDR:-:8000}"
       UPSTREAM_BASE_URL: "${UPSTREAM_BASE_URL:-https://integrate.api.nvidia.com/v1}"
       UPSTREAM_TIMEOUT_MS: "${UPSTREAM_TIMEOUT_MS:-2500}"
       MAX_INFLIGHT: "${MAX_INFLIGHT:-512}"
@@ -36,7 +39,7 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:18000/healthz"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/healthz"]
       interval: 10s
       timeout: 2s
       retries: 6

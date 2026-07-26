@@ -22,8 +22,8 @@ export default defineConfig({
     port: 5173,
     // dev mode talks to a locally running guard-bridge
     proxy: {
-      '/admin/api': { target: 'http://127.0.0.1:18000', changeOrigin: true },
-      '/healthz': { target: 'http://127.0.0.1:18000', changeOrigin: true },
+      '/admin/api': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/healthz': { target: 'http://127.0.0.1:8000', changeOrigin: true },
     },
   },
 })

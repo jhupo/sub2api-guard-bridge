@@ -77,7 +77,7 @@ cp deploy/.env.example deploy/.env
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 ```
 
-端口默认只绑定回环 `127.0.0.1:18000`，因为它应当部署在 sub2api 同机、置于其后。
+docker 对外发布 `18000`（映射到容器内 `8000`）。若 sub2api 与本服务在**同一台宿主的不同容器**里，sub2api 用宿主网关访问（如 `http://172.17.0.1:18000`）或把两者放进同一 docker 网络后用 `http://sub2api-guard-bridge:8000`；公网宿主建议后者或加防火墙。
 
 ### 本地开发
 
@@ -95,7 +95,7 @@ go run ./cmd/server
 ```bash
 cd web
 npm ci
-npm run dev   # http://localhost:5173，/admin/api 代理到 :18000
+npm run dev   # http://localhost:5173，/admin/api 代理到 :8000
 ```
 
 生产构建（产物写入 `internal/web/dist`，供 `go:embed`）：
@@ -144,7 +144,7 @@ Admin API（需鉴权，凭 cookie 或 `X-Admin-Session` / `X-Admin-Token` 头�
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `LISTEN_ADDR` | `:18000` | 监听地址 |
+| `LISTEN_ADDR` | `:8000` | 容器内部监听地址；docker 对外发布为 `18000`（见 compose 的 `18000:8000`） |
 | `UPSTREAM_BASE_URL` | `https://integrate.api.nvidia.com/v1` | 上游 NVIDIA base |
 | `UPSTREAM_TIMEOUT_MS` | `2500` | 上游超时；需小于 sub2api 节点超时（默认 3000ms） |
 | `MAX_INFLIGHT` | `512` | 在途请求上限，超出返回 503 |

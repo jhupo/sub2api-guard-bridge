@@ -35,8 +35,8 @@ RUN adduser -D -H -u 10001 bridge \
 WORKDIR /app
 COPY --from=build /out/guard-bridge /app/guard-bridge
 USER bridge
-EXPOSE 18000
-ENV LISTEN_ADDR=:18000 \
+EXPOSE 8000
+ENV LISTEN_ADDR=:8000 \
     UPSTREAM_BASE_URL=https://integrate.api.nvidia.com/v1 \
     UPSTREAM_TIMEOUT_MS=2500 \
     MAX_INFLIGHT=512 \
@@ -54,5 +54,5 @@ ENV LISTEN_ADDR=:18000 \
     EVENT_STORE_MAX_FILES=5 \
     EVENT_RING_SIZE=5000
 HEALTHCHECK --interval=10s --timeout=2s --retries=6 \
-    CMD wget -qO- http://127.0.0.1:18000/healthz || exit 1
+    CMD wget -qO- http://127.0.0.1:8000/healthz || exit 1
 ENTRYPOINT ["/app/guard-bridge"]
