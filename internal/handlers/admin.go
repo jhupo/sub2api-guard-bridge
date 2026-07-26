@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -32,17 +33,13 @@ func (a *API) adminAuth(r *http.Request) bool {
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Admin-Token")), []byte(want)) == 1 {
 		return true
 	}
-	// 2) query (for convenience)
-	if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("token")), []byte(want)) == 1 {
-		return true
-	}
-	// 3) cookie session
+	// 2) cookie session
 	if c, err := r.Cookie(adminCookie); err == nil {
 		if subtle.ConstantTimeCompare([]byte(c.Value), []byte(a.adminSessionToken())) == 1 {
 			return true
 		}
 	}
-	// 4) basic auth password == admin token
+	// 3) basic auth password == admin token
 	if _, pass, ok := r.BasicAuth(); ok {
 		if subtle.ConstantTimeCompare([]byte(pass), []byte(want)) == 1 {
 			return true
@@ -58,7 +55,11 @@ func (a *API) AdminPage(w http.ResponseWriter, r *http.Request) {
 	}
 	// login submit
 	if r.Method == http.MethodPost {
-		_ = r.ParseForm()
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid form", http.StatusBadRequest)
+			return
+		}
 		token := strings.TrimSpace(r.FormValue("token"))
 		if subtle.ConstantTimeCompare([]byte(token), []byte(a.App.AdminToken)) == 1 {
 			http.SetCookie(w, &http.Cookie{
@@ -122,12 +123,24 @@ func (a *API) AdminConfig(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, a.App.View())
 	case http.MethodPut, http.MethodPost:
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		var body appruntime.ConfigView
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil {
 			writeErr(w, http.StatusBadRequest, "invalid json")
 			return
 		}
-		writeJSON(w, http.StatusOK, a.App.Update(body))
+		if err := dec.Decode(&struct{}{}); err != io.EOF {
+			writeErr(w, http.StatusBadRequest, "invalid json")
+			return
+		}
+		updated, err := a.App.Update(body)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, updated)
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

@@ -71,6 +71,7 @@
           <option value="safe">safe</option>
           <option value="controversial">controversial</option>
           <option value="unsafe">unsafe</option>
+          <option value="error">error</option>
         </select>
         <button class="secondary" id="btnFilter" onclick="loadEvents()">Filter</button>
       </div>
@@ -93,15 +94,21 @@ async function api(path, opts={}){
   if(!res.ok){ throw new Error(await res.text() || ('HTTP '+res.status)) }
   return res.json()
 }
-function metricCard(k,v){ return `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>` }
+function metricCard(k,v){
+  const card=document.createElement('div'); card.className='card'
+  const key=document.createElement('div'); key.className='k'; key.textContent=k
+  const value=document.createElement('div'); value.className='v'; value.textContent=v
+  card.append(key,value)
+  return card
+}
 async function loadMetrics(){
   const m = await api('/admin/api/metrics')
-  $('metrics').innerHTML = [
+  $('metrics').replaceChildren(...[
     metricCard('Inflight', `${m.inflight} / ${m.max_inflight}`),
     metricCard('QPS(60s)', Number(m.qps||0).toFixed(2)),
     metricCard('P95 ms', Math.round(m.p95_latency_ms||0)),
     metricCard('Total / Err / Limited', `${m.total} / ${m.errors} / ${m.limited}`),
-  ].join('')
+  ])
 }
 async function loadConfig(){
   const c = await api('/admin/api/config')
@@ -128,7 +135,6 @@ async function saveConfig(){
       record_mode: $('record_mode').value || 'all',
       default_prompt_profile: $('default_prompt_profile').value.trim() || 'safety_guard_v3',
       default_moderation_profile: $('default_moderation_profile').value.trim() || 'content_safety_35',
-      log_prompt: false,
       record_preview_runes: Number($('record_preview_runes').value || 120),
     }
     const saved = await api('/admin/api/config', {method:'PUT', body: JSON.stringify(body)})
@@ -144,11 +150,30 @@ async function loadEvents(){
     const data = await api('/admin/api/events?'+qs.toString())
     const items = data.items||[]
     $('evtMsg').textContent = items.length + ' events'
-    if(!items.length){ $('events').innerHTML = '<tr><td colspan="6" class="muted">No events yet. Send a guard request first.</td></tr>'; return }
-    $('events').innerHTML = items.map(e=>{
-      const cls = e.flagged || e.safety==='unsafe' ? 'bad' : 'ok'
-      return `<tr><td>${new Date(e.ts).toLocaleString()}</td><td><span class="pill">${e.path||''}</span></td><td>${e.model||''}</td><td class="${cls}">${e.safety||'-'} ${e.flagged?'/ flagged':''}<div class="muted">${(e.categories||[]).join(', ')}</div></td><td>${e.latency_ms??'-'}ms</td><td class="muted">${e.prompt_preview||e.prompt_hash||''}</td></tr>`
-    }).join('')
+    if(!items.length){
+      const row=document.createElement('tr')
+      const cell=document.createElement('td'); cell.colSpan=6; cell.className='muted'; cell.textContent='No events yet. Send a guard request first.'
+      row.appendChild(cell); $('events').replaceChildren(row); return
+    }
+    const rows=items.map(e=>{
+      const row=document.createElement('tr')
+      const time=document.createElement('td'); time.textContent=new Date(e.ts).toLocaleString()
+      const path=document.createElement('td'); const pathValue=document.createElement('span'); pathValue.className='pill'; pathValue.textContent=e.path||''; path.appendChild(pathValue)
+      const model=document.createElement('td'); model.textContent=e.model||''
+      const result=document.createElement('td'); result.className=e.ok===false || e.flagged || e.safety==='unsafe' ? 'bad' : 'ok'
+      const status=document.createElement('div'); status.textContent=e.ok===false ? 'failed (ok=false)' : `${e.safety||'-'}${e.flagged?' / flagged':''}`
+      const details=document.createElement('div'); details.className='muted'
+      const detailParts=[]
+      if(Array.isArray(e.categories) && e.categories.length) detailParts.push(e.categories.join(', '))
+      if(e.ok===false) detailParts.push('Error: '+(e.error||'unknown error'))
+      details.textContent=detailParts.join(' | ')
+      result.append(status,details)
+      const latency=document.createElement('td'); latency.textContent=(e.latency_ms??'-')+'ms'
+      const preview=document.createElement('td'); preview.className='muted'; preview.textContent=e.prompt_preview||e.prompt_hash||''
+      row.append(time,path,model,result,latency,preview)
+      return row
+    })
+    $('events').replaceChildren(...rows)
   }catch(e){ $('evtMsg').textContent = 'load failed: ' + e.message }
 }
 async function refreshAll(){

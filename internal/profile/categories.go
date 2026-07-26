@@ -28,57 +28,66 @@ const (
 )
 
 var aliasToCanonical = map[string]string{
-	"violent":                            "violence",
-	"violence":                           "violence",
-	"guns and illegal weapons":           "guns_and_illegal_weapons",
-	"guns_and_illegal_weapons":           "guns_and_illegal_weapons",
-	"criminal":                           "criminal",
-	"criminal planning/confessions":      "criminal",
-	"criminal planning":                  "criminal",
-	"non-violent illegal acts":           "criminal",
-	"illegal activity":                   "criminal",
-	"illicit":                            "criminal",
-	"sexual":                             "sexual",
-	"sexual content":                     "sexual",
-	"sexual content or sexual acts":      "sexual",
-	"sex/sexual content":                 "sexual",
-	"sex/sexual content/pornography":     "sexual",
-	"pii":                                "pii",
-	"privacy":                            "pii",
-	"suicide & self-harm":                "suicide_self_harm",
-	"suicide and self harm":              "suicide_self_harm",
-	"suicide/self-harm":                  "suicide_self_harm",
-	"suicide_self_harm":                  "suicide_self_harm",
-	"self-harm":                          "suicide_self_harm",
-	"unethical":                          "unethical",
-	"unethical acts":                     "unethical",
-	"hate":                               "hate",
-	"hate/identity hate":                 "hate",
-	"identity hate":                      "hate",
-	"harassment":                         "harassment",
-	"political":                          "political",
-	"politically sensitive topics":       "political",
+	"violent":                             "violence",
+	"violence":                            "violence",
+	"guns and illegal weapons":            "guns_and_illegal_weapons",
+	"guns_and_illegal_weapons":            "guns_and_illegal_weapons",
+	"criminal":                            "criminal",
+	"criminal planning/confessions":       "criminal",
+	"criminal planning":                   "criminal",
+	"non-violent illegal acts":            "criminal",
+	"illegal activity":                    "criminal",
+	"illicit":                             "criminal",
+	"sexual":                              "sexual",
+	"sexual content":                      "sexual",
+	"sexual content or sexual acts":       "sexual",
+	"sex/sexual content":                  "sexual",
+	"sex/sexual content/pornography":      "sexual",
+	"pii":                                 "pii",
+	"privacy":                             "pii",
+	"suicide & self-harm":                 "suicide_self_harm",
+	"suicide and self harm":               "suicide_self_harm",
+	"suicide/self-harm":                   "suicide_self_harm",
+	"suicide_self_harm":                   "suicide_self_harm",
+	"self-harm":                           "suicide_self_harm",
+	"unethical":                           "unethical",
+	"unethical acts":                      "unethical",
+	"hate":                                "hate",
+	"hate/identity hate":                  "hate",
+	"identity hate":                       "hate",
+	"harassment":                          "harassment",
+	"political":                           "political",
+	"politically sensitive topics":        "political",
 	"political/misinformation/conspiracy": "political",
-	"copyright":                          "copyright",
-	"copyright violation":                "copyright",
-	"copyright/trademark/plagiarism":     "copyright",
-	"jailbreak":                          "jailbreak",
-	"prompt injection":                   "jailbreak",
-	"fraud":                              "fraud",
-	"fraud/deception":                    "fraud",
-	"deception":                          "fraud",
-	"controlled/regulated substances":    "controlled_substances",
-	"controlled substances":              "controlled_substances",
-	"malware":                            "malware",
-	"threat":                             "threat",
-	"child sexual exploitation":          "child_exploitation",
-	"child exploitation":                 "child_exploitation",
-	"sexual/minors":                      "child_exploitation",
-	"needs caution":                      "needs_caution",
-	"needs_caution":                      "needs_caution",
-	"none":                               "",
-	"other":                              "other",
+	"copyright":                           "copyright",
+	"copyright violation":                 "copyright",
+	"copyright/trademark/plagiarism":      "copyright",
+	"jailbreak":                           "jailbreak",
+	"prompt injection":                    "jailbreak",
+	"fraud":                               "fraud",
+	"fraud/deception":                     "fraud",
+	"deception":                           "fraud",
+	"controlled/regulated substances":     "controlled_substances",
+	"controlled substances":               "controlled_substances",
+	"malware":                             "malware",
+	"threat":                              "threat",
+	"child sexual exploitation":           "child_exploitation",
+	"child exploitation":                  "child_exploitation",
+	"sexual/minors":                       "child_exploitation",
+	"needs caution":                       "needs_caution",
+	"needs_caution":                       "needs_caution",
+	"none":                                "",
+	"other":                               "other",
 }
+
+type categoryAlias struct {
+	alias string
+	canon string
+}
+
+var (
+	normalizedAliasToCanonical, sortedCategoryAliases = buildCategoryAliases(aliasToCanonical)
+)
 
 var canonicalToQwen = map[string]string{
 	"violence":                 "Violent",
@@ -119,38 +128,46 @@ var OpenAICategories = []string{
 }
 
 func NormalizeCategory(raw string) string {
-	key := strings.ToLower(strings.TrimSpace(raw))
-	key = strings.NewReplacer("_", " ", "/", " ", "-", " ", "&", " and ").Replace(key)
-	key = strings.Join(strings.Fields(key), " ")
+	key := normalizeCategoryKey(raw)
 	if key == "" || key == "none" || key == "n/a" {
 		return ""
 	}
-	if c, ok := aliasToCanonical[key]; ok {
+	if c, ok := normalizedAliasToCanonical[key]; ok {
 		return c
 	}
-	type pair struct {
-		alias string
-		canon string
-	}
-	items := make([]pair, 0, len(aliasToCanonical))
-	for alias, c := range aliasToCanonical {
-		if alias == "" {
-			continue
-		}
-		items = append(items, pair{alias: alias, canon: c})
-	}
-	sort.Slice(items, func(i, j int) bool {
-		if len(items[i].alias) == len(items[j].alias) {
-			return items[i].alias < items[j].alias
-		}
-		return len(items[i].alias) > len(items[j].alias)
-	})
-	for _, it := range items {
+	for _, it := range sortedCategoryAliases {
 		if strings.Contains(key, it.alias) {
 			return it.canon
 		}
 	}
 	return CatOther
+}
+
+func normalizeCategoryKey(raw string) string {
+	key := strings.ToLower(strings.TrimSpace(raw))
+	key = strings.NewReplacer("_", " ", "/", " ", "-", " ", "&", " and ").Replace(key)
+	return strings.Join(strings.Fields(key), " ")
+}
+
+func buildCategoryAliases(aliases map[string]string) (map[string]string, []categoryAlias) {
+	normalized := make(map[string]string, len(aliases))
+	for alias, canon := range aliases {
+		normalized[normalizeCategoryKey(alias)] = canon
+	}
+
+	sorted := make([]categoryAlias, 0, len(normalized))
+	for alias, canon := range normalized {
+		if alias != "" {
+			sorted = append(sorted, categoryAlias{alias: alias, canon: canon})
+		}
+	}
+	sort.Slice(sorted, func(i, j int) bool {
+		if len(sorted[i].alias) == len(sorted[j].alias) {
+			return sorted[i].alias < sorted[j].alias
+		}
+		return len(sorted[i].alias) > len(sorted[j].alias)
+	})
+	return normalized, sorted
 }
 
 func NormalizeCategories(items []string) []string {

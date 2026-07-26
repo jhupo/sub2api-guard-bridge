@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"sub2api-guard-bridge/internal/config"
 	appruntime "sub2api-guard-bridge/internal/runtime"
@@ -17,7 +21,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	events, err := store.New(cfg.EventStorePath, cfg.EventRingSize)
+	events, err := store.New(cfg.EventStorePath, cfg.EventRingSize, cfg.EventStoreMaxBytes, cfg.EventStoreMaxFiles)
 	if err != nil {
 		log.Fatalf("events store: %v", err)
 	}
@@ -26,19 +30,31 @@ func main() {
 	app := appruntime.NewApp(cfg, events, cfg.AdminToken)
 	srv := server.New(cfg, app)
 
-	go func() {
-		ch := make(chan os.Signal, 1)
-		signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
-		<-ch
-		log.Printf("shutting down...")
-		_ = srv.Close()
-	}()
-
 	log.Printf("sub2api-guard-bridge")
 	log.Printf("listen=%s upstream=%s max_inflight=%d queue_wait_ms=%d", cfg.ListenAddr, cfg.UpstreamBaseURL, cfg.MaxInflight, cfg.QueueWaitMS)
 	log.Printf("admin UI: http://127.0.0.1%s/admin", cfg.ListenAddr)
-	log.Printf("records: mode=%s path=%s", cfg.RecordMode, cfg.EventStorePath)
-	if err := srv.ListenAndServe(); err != nil {
-		log.Printf("server stopped: %v", err)
+	log.Printf("records: mode=%s path=%s max_bytes=%d max_files=%d", cfg.RecordMode, cfg.EventStorePath, cfg.EventStoreMaxBytes, cfg.EventStoreMaxFiles)
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.ListenAndServe() }()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("server: %v", err)
+		}
+	case <-sigCh:
+		log.Printf("shutting down...")
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			_ = srv.Close()
+			log.Printf("forced shutdown: %v", err)
+		}
+		if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("server stopped: %v", err)
+		}
 	}
 }

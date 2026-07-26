@@ -6,10 +6,13 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o /out/guar
 
 FROM alpine:3.20
 RUN adduser -D -H -u 10001 bridge \
- && apk add --no-cache ca-certificates tzdata wget
-USER bridge
+ && apk add --no-cache ca-certificates tzdata wget \
+ && mkdir -p /data \
+ && chown bridge:bridge /data \
+ && chmod 0700 /data
 WORKDIR /app
 COPY --from=build /out/guard-bridge /app/guard-bridge
+USER bridge
 EXPOSE 8000
 ENV LISTEN_ADDR=:8000 \
     UPSTREAM_BASE_URL=https://integrate.api.nvidia.com/v1 \
@@ -22,7 +25,7 @@ ENV LISTEN_ADDR=:8000 \
     RECORD_MODE=all \
     RECORD_PREVIEW_RUNES=120 \
     EVENT_STORE_PATH=/data/events.jsonl \
-    EVENT_RING_SIZE=5000 \
-    ADMIN_TOKEN=admin-change-me \
-    LOG_PROMPT=false
+    EVENT_STORE_MAX_BYTES=104857600 \
+    EVENT_STORE_MAX_FILES=5 \
+    EVENT_RING_SIZE=5000
 ENTRYPOINT ["/app/guard-bridge"]

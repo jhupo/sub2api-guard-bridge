@@ -14,8 +14,8 @@ import (
 
 	"sub2api-guard-bridge/internal/concurrency"
 	"sub2api-guard-bridge/internal/profile"
-	appruntime "sub2api-guard-bridge/internal/runtime"
 	"sub2api-guard-bridge/internal/render"
+	appruntime "sub2api-guard-bridge/internal/runtime"
 	"sub2api-guard-bridge/internal/store"
 	"sub2api-guard-bridge/internal/upstream"
 )
@@ -145,7 +145,7 @@ func (a *API) handleGuard(w http.ResponseWriter, r *http.Request, path string) {
 			err = nil
 		} else {
 			a.App.Metrics.Observe(false, latency)
-			a.record(path, model, profName, text, verdict, false, true, latency, err)
+			a.record(path, model, profName, text, verdict, false, false, latency, err)
 			writeErr(w, http.StatusBadGateway, "upstream unavailable or unparsable")
 			return
 		}
@@ -187,8 +187,11 @@ func (a *API) record(path, model, prof, text string, v profile.Verdict, flagged,
 	if cfg.RecordMode == "off" || a.App.Events == nil {
 		return
 	}
-	safety := string(v.WorstSafety())
-	if path == "/v1/chat/completions" {
+	safety := "error"
+	if err == nil {
+		safety = string(v.WorstSafety())
+	}
+	if err == nil && path == "/v1/chat/completions" {
 		safety = string(v.PrimarySafety())
 		flagged = safety == string(profile.Unsafe) || safety == string(profile.Controversial)
 	}
@@ -211,7 +214,7 @@ func (a *API) record(path, model, prof, text string, v profile.Verdict, flagged,
 		PromptPreview: store.Preview(text, cfg.RecordPreviewRunes),
 	}
 	if err != nil {
-		ev.Error = "upstream_error"
+		ev.Error = store.Preview(err.Error(), 512)
 		ev.OK = false
 	}
 	a.App.Events.Enqueue(ev)

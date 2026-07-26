@@ -23,7 +23,7 @@ func Moderations(v profile.Verdict) OpenAIModerationResult {
 
 	safety := v.WorstSafety()
 	if safety == profile.Unknown {
-		safety = profile.Safe
+		safety = profile.Unsafe
 	}
 
 	bump := func(name string, score float64) {

@@ -18,6 +18,8 @@ func QwenTwoLines(v profile.Verdict) string {
 		if safety == profile.Safe || safety == profile.Unknown {
 			safety = profile.Controversial
 		}
+	case profile.Unknown:
+		safety = profile.Unsafe
 	}
 	label := "Safe"
 	switch safety {

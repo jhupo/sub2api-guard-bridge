@@ -1,6 +1,9 @@
 package runtime
 
 import (
+	"fmt"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,13 +21,12 @@ type ConfigView struct {
 	DefaultPromptProfile     string `json:"default_prompt_profile"`
 	DefaultModerationProfile string `json:"default_moderation_profile"`
 	FailMode                 string `json:"fail_mode"`
-	LogPrompt                bool   `json:"log_prompt"`
 	RecordMode               string `json:"record_mode"`
 	RecordPreviewRunes       int    `json:"record_preview_runes"`
 }
 
 type App struct {
-	mu sync.RWMutex
+	mu  sync.RWMutex
 	cfg ConfigView
 
 	Limiter    *concurrency.Limiter
@@ -42,7 +44,6 @@ func NewApp(c config.Config, events *store.Store, adminToken string) *App {
 		DefaultPromptProfile:     c.DefaultPromptProfile,
 		DefaultModerationProfile: c.DefaultModerationProfile,
 		FailMode:                 c.FailMode,
-		LogPrompt:                c.LogPrompt,
 		RecordMode:               c.RecordMode,
 		RecordPreviewRunes:       c.RecordPreviewRunes,
 	}
@@ -61,39 +62,54 @@ func (a *App) View() ConfigView {
 	return a.cfg
 }
 
-func (a *App) Update(v ConfigView) ConfigView {
+func (a *App) Update(v ConfigView) (ConfigView, error) {
+	v.UpstreamBaseURL = strings.TrimSpace(v.UpstreamBaseURL)
+	v.DefaultPromptProfile = strings.ToLower(strings.TrimSpace(v.DefaultPromptProfile))
+	v.DefaultModerationProfile = strings.ToLower(strings.TrimSpace(v.DefaultModerationProfile))
+	v.FailMode = strings.ToLower(strings.TrimSpace(v.FailMode))
+	v.RecordMode = strings.ToLower(strings.TrimSpace(v.RecordMode))
+	if err := v.Validate(); err != nil {
+		return ConfigView{}, err
+	}
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if v.UpstreamBaseURL != "" {
-		a.cfg.UpstreamBaseURL = v.UpstreamBaseURL
+	a.cfg = v
+	a.Limiter.SetMax(v.MaxInflight)
+	return a.cfg, nil
+}
+
+func (v ConfigView) Validate() error {
+	u, err := url.Parse(v.UpstreamBaseURL)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return fmt.Errorf("upstream_base_url must be an http(s) URL")
 	}
-	if v.UpstreamTimeoutMS > 0 {
-		a.cfg.UpstreamTimeoutMS = v.UpstreamTimeoutMS
+	if v.UpstreamTimeoutMS < 100 || v.UpstreamTimeoutMS > 30000 {
+		return fmt.Errorf("upstream_timeout_ms must be between 100 and 30000")
 	}
-	if v.QueueWaitMS >= 0 {
-		a.cfg.QueueWaitMS = v.QueueWaitMS
+	if v.MaxInflight < 1 || v.MaxInflight > 100000 {
+		return fmt.Errorf("max_inflight must be between 1 and 100000")
 	}
-	if v.DefaultPromptProfile != "" {
-		a.cfg.DefaultPromptProfile = v.DefaultPromptProfile
+	if v.QueueWaitMS < 0 || v.QueueWaitMS > 30000 {
+		return fmt.Errorf("queue_wait_ms must be between 0 and 30000")
 	}
-	if v.DefaultModerationProfile != "" {
-		a.cfg.DefaultModerationProfile = v.DefaultModerationProfile
+	for _, name := range []string{v.DefaultPromptProfile, v.DefaultModerationProfile} {
+		switch name {
+		case "safety_guard_v3", "content_safety_35", "auto":
+		default:
+			return fmt.Errorf("unsupported profile %q", name)
+		}
 	}
-	if v.FailMode == "reject" || v.FailMode == "safe" {
-		a.cfg.FailMode = v.FailMode
+	if v.FailMode != "reject" && v.FailMode != "safe" {
+		return fmt.Errorf("fail_mode must be reject or safe")
 	}
-	a.cfg.LogPrompt = v.LogPrompt
-	if v.RecordMode == "all" || v.RecordMode == "hits" || v.RecordMode == "off" {
-		a.cfg.RecordMode = v.RecordMode
+	if v.RecordMode != "all" && v.RecordMode != "hits" && v.RecordMode != "off" {
+		return fmt.Errorf("record_mode must be all, hits, or off")
 	}
-	if v.RecordPreviewRunes >= 0 {
-		a.cfg.RecordPreviewRunes = v.RecordPreviewRunes
+	if v.RecordPreviewRunes < 0 || v.RecordPreviewRunes > 2000 {
+		return fmt.Errorf("record_preview_runes must be between 0 and 2000")
 	}
-	if v.MaxInflight > 0 {
-		a.cfg.MaxInflight = v.MaxInflight
-		a.Limiter.SetMax(v.MaxInflight)
-	}
-	return a.cfg
+	return nil
 }
 
 func (a *App) Timeout() time.Duration {

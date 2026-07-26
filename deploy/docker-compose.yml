@@ -19,12 +19,18 @@ services:
       RECORD_MODE: "${RECORD_MODE:-all}"
       RECORD_PREVIEW_RUNES: "${RECORD_PREVIEW_RUNES:-120}"
       EVENT_STORE_PATH: "/data/events.jsonl"
+      EVENT_STORE_MAX_BYTES: "${EVENT_STORE_MAX_BYTES:-104857600}"
+      EVENT_STORE_MAX_FILES: "${EVENT_STORE_MAX_FILES:-5}"
       EVENT_RING_SIZE: "${EVENT_RING_SIZE:-5000}"
-      ADMIN_TOKEN: "${ADMIN_TOKEN:-admin-change-me}"
-      LOG_PROMPT: "${LOG_PROMPT:-false}"
+      ADMIN_TOKEN: "${ADMIN_TOKEN:?ADMIN_TOKEN must be set to at least 16 characters}"
     volumes:
       - bridge-data:/data
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/healthz"]
       interval: 10s

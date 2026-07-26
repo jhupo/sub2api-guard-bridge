@@ -53,3 +53,41 @@ func TestModerationsUnsafeFlagged(t *testing.T) {
 		}
 	}
 }
+
+func TestQwenUnknownFailsClosed(t *testing.T) {
+	for _, v := range []profile.Verdict{
+		{},
+		{UserSafety: profile.Unknown},
+		{UserSafety: profile.Safe, ResponseSafety: profile.Unknown},
+	} {
+		if out := QwenTwoLines(v); out != "Safety: Unsafe\nCategories: None" {
+			t.Errorf("QwenTwoLines(%+v) = %q", v, out)
+		}
+	}
+}
+
+func TestModerationsUnknownFailsClosed(t *testing.T) {
+	for _, v := range []profile.Verdict{
+		{},
+		{UserSafety: profile.Unknown},
+		{UserSafety: profile.Safe, ResponseSafety: profile.Unknown},
+	} {
+		r := Moderations(v)
+		if !r.Flagged {
+			t.Errorf("Moderations(%+v) was not flagged", v)
+		}
+		if r.CategoryScores["illicit"] < 0.9 {
+			t.Errorf("Moderations(%+v) illicit score = %v", v, r.CategoryScores["illicit"])
+		}
+	}
+}
+
+func TestMissingResponseRemainsSafe(t *testing.T) {
+	v := profile.Verdict{UserSafety: profile.Safe}
+	if out := QwenTwoLines(v); out != "Safety: Safe\nCategories: None" {
+		t.Fatalf("QwenTwoLines() = %q", out)
+	}
+	if r := Moderations(v); r.Flagged {
+		t.Fatal("moderation with omitted response was flagged")
+	}
+}

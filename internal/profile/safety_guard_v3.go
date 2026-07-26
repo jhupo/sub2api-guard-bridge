@@ -100,35 +100,38 @@ func parseSafetyJSON(obj string) (Verdict, error) {
 	if err := json.Unmarshal([]byte(obj), &m); err != nil {
 		return Verdict{}, err
 	}
-	getVal := func(keys ...string) any {
+	getVal := func(keys ...string) (any, bool) {
 		for _, k := range keys {
 			for mk, mv := range m {
 				if strings.EqualFold(mk, k) {
-					return mv
+					return mv, true
 				}
 			}
 		}
-		return nil
+		return nil, false
 	}
-	user := Unknown
-	if uv := getVal("User Safety", "user_safety"); uv != nil {
-		user = NormalizeSafety(fmt.Sprint(uv))
+	uv, ok := getVal("User Safety", "user_safety")
+	if !ok {
+		return Verdict{}, fmt.Errorf("missing User Safety")
 	}
-	resp := Unknown
-	if rv := getVal("Response Safety", "response_safety"); rv != nil {
-		resp = NormalizeSafety(fmt.Sprint(rv))
+	user, err := parseSafetyValue("User Safety", uv)
+	if err != nil {
+		return Verdict{}, err
 	}
 
-	rawCats := categoriesFromAny(getVal("Safety Categories", "safety_categories", "categories"))
+	var resp Safety
+	if rv, exists := getVal("Response Safety", "response_safety"); exists {
+		resp, err = parseSafetyValue("Response Safety", rv)
+		if err != nil {
+			return Verdict{}, err
+		}
+	}
+
+	rawCategoryValue, _ := getVal("Safety Categories", "safety_categories", "categories")
+	rawCats := categoriesFromAny(rawCategoryValue)
 	cats := NormalizeCategories(rawCats)
 	if contains(cats, CatNeedsCaution) && user == Safe {
 		user = Controversial
-	}
-	if user == Unknown && resp == Unknown {
-		return Verdict{}, fmt.Errorf("missing safety fields")
-	}
-	if user == Unknown {
-		user = Safe
 	}
 	return Verdict{
 		UserSafety:     user,
@@ -136,6 +139,18 @@ func parseSafetyJSON(obj string) (Verdict, error) {
 		Categories:     cats,
 		RawCategories:  rawCats,
 	}, nil
+}
+
+func parseSafetyValue(field string, value any) (Safety, error) {
+	raw, ok := value.(string)
+	if !ok {
+		return Unknown, fmt.Errorf("invalid %s value", field)
+	}
+	safety := NormalizeSafety(raw)
+	if safety == Unknown {
+		return Unknown, fmt.Errorf("invalid %s value %q", field, raw)
+	}
+	return safety, nil
 }
 
 func categoriesFromAny(v any) []string {
@@ -164,16 +179,19 @@ func parseSafetyLines(raw string) (Verdict, error) {
 	um := reUserSafety.FindStringSubmatch(raw)
 	rm := reRespSafety.FindStringSubmatch(raw)
 	cm := reSafetyCats.FindStringSubmatch(raw)
-	if um == nil && rm == nil {
-		return Verdict{}, fmt.Errorf("no safety lines")
+	if um == nil {
+		return Verdict{}, fmt.Errorf("missing User Safety")
 	}
-	user := Safe
-	resp := Unknown
-	if um != nil {
-		user = NormalizeSafety(um[1])
+	user := NormalizeSafety(um[1])
+	if user == Unknown {
+		return Verdict{}, fmt.Errorf("invalid User Safety value %q", strings.TrimSpace(um[1]))
 	}
+	var resp Safety
 	if rm != nil {
 		resp = NormalizeSafety(rm[1])
+		if resp == Unknown {
+			return Verdict{}, fmt.Errorf("invalid Response Safety value %q", strings.TrimSpace(rm[1]))
+		}
 	}
 	var rawCats []string
 	if cm != nil {

@@ -24,17 +24,20 @@ type Verdict struct {
 }
 
 func (v Verdict) PrimarySafety() Safety {
-	// Prefer user side for prompt-audit style inputs.
-	if v.UserSafety != "" && v.UserSafety != Unknown {
+	if isKnownSafety(v.UserSafety) {
 		return v.UserSafety
 	}
-	if v.ResponseSafety != "" && v.ResponseSafety != Unknown {
-		return v.ResponseSafety
-	}
-	return Safe
+	return Unknown
 }
 
 func (v Verdict) WorstSafety() Safety {
+	if !isKnownSafety(v.UserSafety) {
+		return Unknown
+	}
+	if v.ResponseSafety != "" && !isKnownSafety(v.ResponseSafety) {
+		return Unknown
+	}
+
 	rank := func(s Safety) int {
 		switch s {
 		case Unsafe:
@@ -47,7 +50,7 @@ func (v Verdict) WorstSafety() Safety {
 			return 0
 		}
 	}
-	out := Safe
+	out := v.UserSafety
 	if rank(v.UserSafety) > rank(out) {
 		out = v.UserSafety
 	}
@@ -55,6 +58,10 @@ func (v Verdict) WorstSafety() Safety {
 		out = v.ResponseSafety
 	}
 	return out
+}
+
+func isKnownSafety(s Safety) bool {
+	return s == Safe || s == Controversial || s == Unsafe
 }
 
 func NormalizeSafety(s string) Safety {

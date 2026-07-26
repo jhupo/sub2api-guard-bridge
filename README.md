@@ -44,7 +44,7 @@ sub2api  --(key/model/text)-->  guard-bridge  --(NVIDIA chat)-->  integrate.api.
 
 ```bash
 cp deploy/.env.example deploy/.env
-# 按需修改 ADMIN_TOKEN / UPSTREAM_TIMEOUT_MS
+# 必须先设置至少 16 个字符的 ADMIN_TOKEN
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 ```
 
@@ -55,7 +55,7 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 $env:UPSTREAM_BASE_URL="https://integrate.api.nvidia.com/v1"
 $env:UPSTREAM_TIMEOUT_MS="2500"
 $env:MAX_INFLIGHT="512"
-$env:ADMIN_TOKEN="admin-change-me"
+$env:ADMIN_TOKEN="replace-with-a-unique-secret"
 go run ./cmd/server
 ```
 
@@ -64,7 +64,7 @@ go run ./cmd/server
 ## 管理后台
 
 - URL：`http://127.0.0.1:8000/admin`
-- 鉴权：`ADMIN_TOKEN`（默认 `admin-change-me`，上线务必修改）
+- 鉴权：启动前必须显式设置至少 16 个字符的 `ADMIN_TOKEN`
 - 功能：Dashboard / 热更新配置 / 审计事件
 
 Admin API：
@@ -89,8 +89,9 @@ Admin API：
 | `RECORD_PREVIEW_RUNES` | `120` | 事件预览长度 |
 | `EVENT_STORE_PATH` | `./data/events.jsonl` | 事件落盘 |
 | `EVENT_RING_SIZE` | `5000` | 内存环大小 |
-| `ADMIN_TOKEN` | `admin-change-me` | 管理口令 |
-| `LOG_PROMPT` | `false` | 是否在日志打印 prompt |
+| `EVENT_STORE_MAX_BYTES` | `104857600` | 单个事件日志文件上限（字节），默认 100 MiB |
+| `EVENT_STORE_MAX_FILES` | `5` | 事件日志保留文件总数（包含当前文件） |
+| `ADMIN_TOKEN` | 无 | 必填，至少 16 个字符 |
 
 ## 接口
 

@@ -35,15 +35,8 @@ func New(cfg config.Config, app *appruntime.App) *http.Server {
 		http.NotFound(w, r)
 	})
 
-	// Keep server write timeout tight and aligned with configured upstream timeout.
-	writeTO := cfg.UpstreamTimeout + 500*time.Millisecond
-	if writeTO < 3*time.Second {
-		writeTO = 3 * time.Second
-	}
-	// hard cap for safety; sub2api node max is 30s
-	if writeTO > 31*time.Second {
-		writeTO = 31 * time.Second
-	}
+	// Per-request contexts enforce the hot-reloadable upstream timeout.
+	const writeTO = 31 * time.Second
 
 	log.Printf("routes ready; upstream_timeout=%s write_timeout=%s", cfg.UpstreamTimeout, writeTO)
 	return &http.Server{

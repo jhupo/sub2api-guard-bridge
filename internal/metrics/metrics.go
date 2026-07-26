@@ -39,7 +39,15 @@ func New() *Metrics {
 	}
 }
 
-func (m *Metrics) AddLimited() { m.limited.Add(1); m.total.Add(1) }
+func (m *Metrics) AddLimited() {
+	m.limited.Add(1)
+	m.total.Add(1)
+	now := time.Now()
+	m.mu.Lock()
+	m.window = append(m.window, now)
+	m.trimWindowLocked(now)
+	m.mu.Unlock()
+}
 
 func (m *Metrics) Observe(success bool, latency time.Duration) {
 	m.total.Add(1)
@@ -60,19 +68,13 @@ func (m *Metrics) Observe(success bool, latency time.Duration) {
 		m.filled = true
 	}
 	m.window = append(m.window, now)
-	cut := now.Add(-60 * time.Second)
-	idx := 0
-	for idx < len(m.window) && m.window[idx].Before(cut) {
-		idx++
-	}
-	if idx > 0 {
-		m.window = append([]time.Time(nil), m.window[idx:]...)
-	}
+	m.trimWindowLocked(now)
 	m.mu.Unlock()
 }
 
 func (m *Metrics) Snapshot(inflight, maxInflight int) Snapshot {
 	m.mu.Lock()
+	m.trimWindowLocked(time.Now())
 	vals := make([]int64, 0, len(m.latencies))
 	if m.filled {
 		vals = append(vals, m.latencies...)
@@ -117,4 +119,15 @@ func percentile(vals []int64, p float64) float64 {
 		idx = len(cp) - 1
 	}
 	return float64(cp[idx])
+}
+
+func (m *Metrics) trimWindowLocked(now time.Time) {
+	cut := now.Add(-60 * time.Second)
+	idx := 0
+	for idx < len(m.window) && m.window[idx].Before(cut) {
+		idx++
+	}
+	if idx > 0 {
+		m.window = m.window[idx:]
+	}
 }
